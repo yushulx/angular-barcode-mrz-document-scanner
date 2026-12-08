@@ -1490,14 +1490,14 @@ declare class CaptureVisionRouter {
     static _defaultTemplate: string;
     /**
      * The maximum length of the longer side of the image to be processed. The default value is 2048 pixels in mobile devices and 4096 pixels in desktop browser.
-    */
+     */
     maxImageSideLength: number;
     /**
      * An event that fires during the loading of a recognition data file (.data).
      * @param filePath The path of the recognition data file.
      * @param tag Indicates the ongoing status of the file download ("starting", "in progress", "completed").
      * @param progress An object indicating the progress of the download, with `loaded` and `total` bytes.
-    */
+     */
     static onDataLoadProgressChanged: (filePath: string, tag: "starting" | "in progress" | "completed", progress: {
         loaded: number;
         total: number;
@@ -1505,7 +1505,7 @@ declare class CaptureVisionRouter {
     /**
      * An event that fires when an error occurs from the start of capturing process.
      * @param error The error object that contains the error code and error string.
-    */
+     */
     onCaptureError: (error: Error) => void;
     provideDsImage: DSImageData;
     _instanceID: number;
@@ -1645,7 +1645,7 @@ declare class CaptureVisionRouter {
      *
      * @returns A Promise that resolves to an array of CapturedResult objects, where each object
      *          corresponds to the extracted data from a single page in the order specified.
-    */
+     */
     captureMultiPages(file: Blob | string, templateName?: string, options?: PDFOptions): Promise<CapturedResult[]>;
     private _captureDsimage;
     private _captureUrl;
@@ -1726,7 +1726,7 @@ declare class CaptureVisionRouter {
         models: string[];
         specss: string[];
     }>;
-    static autoDispose(instanceID: number): void;
+    static disposeWasm(instanceID: number): void;
     /**
      * Releases all resources used by the `CaptureVisionRouter` instance.
      *
@@ -1734,8 +1734,8 @@ declare class CaptureVisionRouter {
      */
     dispose(): void;
     /**
-    * For Debug
-    */
+     * For Debug
+     */
     private _getInternalData;
     private _getWasmFilterState;
 }
@@ -2097,6 +2097,8 @@ interface BarcodeResultItem extends CapturedResultItem {
     isDPM: boolean;
     /** An array of ECI segments present in the barcode, if any. Each segment is represented by a `ECISegment` object. */
     eciSegments: Array<ECISegment>;
+    /** Indicates if the barcode image is inverted (light bars on dark background). */
+    isInverted: boolean;
 }
 
 interface DataMatrixDetails extends BarcodeDetails {
@@ -2144,6 +2146,8 @@ interface DecodedBarcodeElement extends RegionObjectElement {
     extendedBarcodeResults: Array<ExtendedBarcodeResult>;
     /** An array of ECI segments present in the barcode, if any. Each segment is represented by a `ECISegment` object. */
     eciSegments: Array<ECISegment>;
+    /** Indicates if the barcode image is inverted (light bars on dark background). */
+    isInverted: boolean;
 }
 
 interface ExtendedBarcodeResult extends DecodedBarcodeElement {
@@ -2364,7 +2368,7 @@ declare class CodeParser {
      * @returns A promise that resolves with the initialized `CodeParser` instance.
      */
     static createInstance(): Promise<CodeParser>;
-    static autoDispose(instanceID: number): void;
+    static disposeWasm(instanceID: number): void;
     /**
      * Releases all resources used by the `CodeParser` instance.
      *
@@ -3742,6 +3746,7 @@ declare namespace Camera {
     }
 
 interface AutoTorchParameters {
+    afterCameraOpenDelay: number;
     shortDelay: number;
     longDelay: number;
     shortLongDelaySwitchCount: number;
@@ -3751,20 +3756,50 @@ interface AutoTorchParameters {
 }
 
     interface Camera {
+        /**
+         * This value is for reference only. Some devices like iPhone still support torch even if the value is false.
+         */
         get isSupportTorch(): boolean;
         _isTorchOn: boolean | undefined;
-        /** `undefined` means in auto torch mode */
+        /**
+         * Obtain the actual flash status. May not same as `torchMode`.
+         * `undefined`indicates that flash is off and the camera has started auto torch mode.
+         **/
         get isTorchOn(): boolean | undefined;
         turnOnTorch(): Promise<void>;
         turnOffTorch(): Promise<void>;
-        _autoTorchParameters: AutoTorchParameters;
         /**
          * Detect how dark the picture and turn on torch automatically.
          * After camera open, it may take a few seconds for picture to be ready.
          * So it's suggested not to `turnAutoTorch()` immediately.
-         * Waiting for 3 seconds may bring a better user experience.
+         * Waiting for 2 seconds may bring a better user experience.
          **/
         turnAutoTorch(): void;
+        _torchMode: 'on' | 'off' | 'auto';
+        /**
+         * Obtain your set flash mode.
+         * This may not work because the camera is not turned on or is not supported.
+         */
+        get torchMode(): 'on' | 'off' | 'auto';
+        /**
+         * Adjust the flash mode. This can be set before or after the camera is turned on.
+         * However, the physical flash will only be activated when the camera is on.
+         * Accept 'on', 'off', or 'auto'.
+         *
+         * 'auto':
+         * Detect how dark the picture and turn on torch automatically.
+         * After camera open, it may take a few seconds for picture to be ready.
+         * So it's suggested not to request `auto` immediately after turned on.
+         * Waiting for 2 seconds may bring a better user experience.
+         *
+         * Browser limitaion:
+         * You can't turn off torch when camera paused. You can close camera instead.
+         **/
+        setTorchMode(mode: 'on' | 'off' | 'auto'): Promise<void>;
+        _setTorchMode(mode: 'on' | 'off'): Promise<void>;
+        _autoTorchParameters: AutoTorchParameters;
+        _pAutoTorch: Promise<void> | null;
+        _startAutoTorch(): void;
         /** The auto torch logic detected that the image was too dark and turn on the torch. */
         addEventListener(type: 'torchAutoOn', listener: (this: Camera) => void | any): void;
         removeEventListener(type: 'torchAutoOn', listener: (this: Camera) => void | any): void;
@@ -3900,10 +3935,46 @@ declare const vibrate: (duration?: number) => void;
 declare const CameraEnhancerModule: {
     getVersion(): string;
 };
+/**
+* Camera is a clean camera component.
+*
+* To adapt to Dynamsoft CaptureVisionRouter system,
+* In this module, CameraEnhancer and CameraView are **aliases** of Camera:
+* They point to the same constructor and the same prototype object, and are not independent implementations.
+*
+* The only difference lies in the extended interfaces attached via subsequent assignment, for example:
+* - `CameraEnhancer.createInstance(...)`
+* - `CameraEnhancer.prototype.setColourChannelUsageType()`
+*
+* Note: Because they are aliases, these extended interfaces also exist on `Camera` at runtime.
+* All three share a prototype; do not assume that they can independently add or remove members.
+*
+* @see Camera
+*/
 declare const CameraEnhancer: typeof Camera;
 type CameraEnhancer = Camera;
+/**
+* Camera is a clean camera component.
+*
+* To adapt to Dynamsoft CaptureVisionRouter system,
+* In this module, CameraEnhancer and CameraView are **aliases** of Camera:
+* They point to the same constructor and the same prototype object, and are not independent implementations.
+*
+* The only difference lies in the extended interfaces attached via subsequent assignment, for example:
+* - `CameraEnhancer.createInstance(...)`
+* - `CameraEnhancer.prototype.setColourChannelUsageType()`
+*
+* Note: Because they are aliases, these extended interfaces also exist on `Camera` at runtime.
+* All three share a prototype; do not assume that they can independently add or remove members.
+*
+* @see Camera
+*/
 declare const CameraView: typeof Camera;
 type CameraView = Camera;
+
+    /**
+     * This section declares the additional members added to CameraEnhancer and CameraView.
+    */
 declare namespace Camera {
         function createInstance(_?: any): Promise<CameraEnhancer>;
         function testCameraAccess(): Promise<{
@@ -3913,6 +3984,9 @@ declare namespace Camera {
         let defaultUIElementURL: string | null;
         let onWarning: any;
     }
+    /**
+     * This section declares the additional members added to CameraEnhancer and CameraView.
+    */
     interface Camera {
         isCameraEnhancer: true;
         disposed: boolean;
