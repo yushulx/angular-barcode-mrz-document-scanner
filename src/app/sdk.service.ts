@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { CoreModule, LicenseManager } from 'dynamsoft-capture-vision-bundle';
 import { DDV } from 'dynamsoft-document-viewer';
+import { AnnotationPlugin } from 'dynamsoft-document-viewer/annotation';
 import Dynamsoft from 'dwt';
 import { environment } from '../environments/environment';
 import { getDcvEngineResourcePaths, getDdvEngineResourcePath, getDwtResourcesPath, licenseNote, resolveLicenseKey } from './license';
@@ -80,6 +81,9 @@ export class SdkService {
 
       DDV.Core.license = licenseKey;
       DDV.Core.engineResourcePath = getDdvEngineResourcePath();
+      // DDV 5.x ships annotation support as a plugin; install it before
+      // Core.init() / creating the viewer or AnnotationSet is omitted.
+      DDV.use(AnnotationPlugin);
       await DDV.Core.init();
       DDV.setProcessingHandler("imageFilter", new DDV.ImageFilter());
 

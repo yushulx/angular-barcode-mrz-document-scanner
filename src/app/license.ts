@@ -34,7 +34,7 @@ const TRIAL_LICENSE_KEY = 'DLS2eyJoYW5kc2hha2VDb2RlIjoiMjAwMDAxLTE2NDk4Mjk3OTI2M
 const CDN = 'https://cdn.jsdelivr.net/npm/';
 const DCV_BUNDLE_VERSION = '3.6.6000';
 const DCV_DATA_VERSION = '1.2.2';
-const DDV_VERSION = '5.0.1';
+const DDV_VERSION = '5.1.0';
 const DWT_VERSION = '19.5.0';
 
 /* Analytics shim: the hosted page loads demos/shared/analytics.js, but the

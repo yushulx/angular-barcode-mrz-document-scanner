@@ -22,7 +22,7 @@ export class DocumentViewerComponent implements OnInit {
   dropdownButton = {
     type: DDV.Elements.Button,
     className: "ddv-button ddv-load-image",
-    tooltip: "Sources: File, Camera, Scanner",
+    tooltip: "Load a file or scan from a scanner",
     events: {
       click: "toggleDropdown",
     },
@@ -52,7 +52,6 @@ export class DocumentViewerComponent implements OnInit {
               DDV.Elements.DeleteAll,
               DDV.Elements.Pan,
               DDV.Elements.AnnotationSet,
-              this.dropdownButton,
             ],
           },
           {
@@ -62,7 +61,7 @@ export class DocumentViewerComponent implements OnInit {
                 type: DDV.Elements.Pagination,
                 className: "ddv-edit-viewer-pagination-desktop",
               },
-              DDV.Elements.Load,
+              this.dropdownButton,
               DDV.Elements.Download,
             ],
           },
@@ -82,7 +81,7 @@ export class DocumentViewerComponent implements OnInit {
         className: "ddv-edit-viewer-header-mobile",
         children: [
           DDV.Elements.Pagination,
-          DDV.Elements.Load,
+          this.dropdownButton,
           DDV.Elements.Download,
         ],
       },
@@ -96,7 +95,6 @@ export class DocumentViewerComponent implements OnInit {
           DDV.Elements.Undo,
           DDV.Elements.Delete,
           DDV.Elements.AnnotationSet,
-          this.dropdownButton,
         ],
       },
     ],
@@ -111,7 +109,10 @@ export class DocumentViewerComponent implements OnInit {
         this.dropdown.style.display = "none";
       }
 
-      if (btn.textContent === "Scanner (Dynamic Web TWAIN)") {
+      const label = (btn.textContent || "").trim();
+      if (label === "File") {
+        this.openFilePicker();
+      } else if (label === "Scanner (Dynamic Web TWAIN)") {
         this.popDWTScanner();
       }
     };
@@ -225,7 +226,10 @@ export class DocumentViewerComponent implements OnInit {
   }
 
   toggleDropdown = (e: any) => {
-    e[0].stopPropagation();
+    // DDV 5.x emits the DOM event directly; older 3.x/4.x versions wrapped
+    // the event in an array. Accept both so the menu still positions itself.
+    const evt: Event | undefined = Array.isArray(e) ? e[0] : e;
+    evt?.stopPropagation?.();
     if (!this.dropdown) {
       this.dropdown = this.createDropdownMenu();
       this.dropdown.style.position = "absolute";
@@ -233,9 +237,29 @@ export class DocumentViewerComponent implements OnInit {
 
     // Toggle visibility
     this.dropdown.style.display = this.dropdown.style.display === "block" ? "none" : "block";
-    const rect = e[0].target.getBoundingClientRect();
-    this.dropdown.style.left = `${rect.left}px`;
-    this.dropdown.style.top = `${rect.bottom + 5}px`;
+    const target = (evt?.currentTarget || evt?.target) as HTMLElement | null;
+    const rect = target?.getBoundingClientRect();
+    if (rect) {
+      this.dropdown.style.left = `${rect.left}px`;
+      this.dropdown.style.top = `${rect.bottom + 5}px`;
+    }
+  }
+
+  openFilePicker(): void {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp";
+    input.multiple = true;
+    input.onchange = async () => {
+      if (!input.files) return;
+      for (const file of Array.from(input.files)) {
+        // DDV 5.x's Source validator accepts a Blob but rejects a File
+        // object (its tag is [object File]), so wrap each file as a Blob.
+        const blob = new Blob([await file.arrayBuffer()], { type: file.type });
+        await this.load(blob, "");
+      }
+    };
+    input.click();
   }
 
   async convertToBlobAsync(dwtObject: any, indices: number[], imageType: any): Promise<Blob> {
@@ -321,7 +345,8 @@ export class DocumentViewerComponent implements OnInit {
     dropdown.classList.add("dropdown-menu");
 
     dropdown.innerHTML = `
-      <button class="selected" onclick="handleDropdownSelect(this)">Scanner (Dynamic Web TWAIN)</button>
+      <button class="selected" onclick="handleDropdownSelect(this)">File</button>
+      <button onclick="handleDropdownSelect(this)">Scanner (Dynamic Web TWAIN)</button>
     `;
 
     document.body.appendChild(dropdown);
